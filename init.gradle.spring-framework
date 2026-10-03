@@ -53,6 +53,13 @@ allprojects {
   tasks.matching { it.name == 'checkstyleNohttp' }.configureEach {
     enabled = false
   }
+  // Spring Boot's aggregatedJavadoc builds its offline links from the BOM version of each library
+  // and runs with -Werror. We force a different Jetty version above, so the Jetty link gets dropped
+  // and the javadoc fails with "No external link found". It says nothing about Jetty compatibility,
+  // so just skip it.
+  tasks.matching { it.name == 'aggregatedJavadoc' }.configureEach {
+    enabled = false
+  }
   tasks.withType(Test).configureEach {
     exclude '**/**AvailabilityProbesAutoConfigurationTests.class'  // Excludes AvailabilityProbesAutoConfigurationTests
     exclude '**/**ManagementPortAndPathWithAntPatcherSampleActuatorApplicationTests.class'  // Excludes ManagementPortAndPathWithAntPatcherSampleActuatorApplicationTests
