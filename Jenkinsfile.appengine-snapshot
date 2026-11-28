@@ -48,7 +48,7 @@ pipeline {
   post {
     always {
       script {
-        currentBuild.description = "Appengine ${APPENGINE_BRANCH}, Jetty ${env.JETTY12_VERSION}, ${env.JETTY121_VERSION}, ${JDK}"
+        currentBuild.description = "Appengine ${APPENGINE_BRANCH}, Jetty ${env.JETTY12_VERSION}, ${env.JETTY121_VERSION}, ${params.JDK}"
       }
     }
   }
@@ -75,8 +75,8 @@ def buildJetty( branch ) {
 
 // Every build shares one local repo in the workspace so Appengine picks up the Jetty snapshots we just built
 def mvn( args ) {
-  withEnv(["JAVA_HOME=${ tool "$JDK" }",
-           "PATH+MAVEN=${ tool "$JDK" }/bin:${tool "maven3"}/bin",
+  withEnv(["JAVA_HOME=${ tool "${params.JDK}" }",
+           "PATH+MAVEN=${ tool "${params.JDK}" }/bin:${tool "maven3"}/bin",
            "MAVEN_OPTS=-Xms4g -Xmx8g -Djava.awt.headless=true"]) {
     configFileProvider(
             [configFile(fileId: 'oss-settings.xml', variable: 'GLOBAL_MVN_SETTINGS')]) {
