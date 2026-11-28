@@ -35,7 +35,7 @@ pipeline {
           mvn( "versions:set-property -Dproperty=jetty12.version -DnewVersion=${env.JETTY12_VERSION}" )
           mvn( "versions:set-property -Dproperty=jetty121.version -DnewVersion=${env.JETTY121_VERSION}" )
           sh "git diff"
-          mvn( "clean install -Dmaven.test.failure.ignore=true -fae" )
+          mvn( "-V -e clean install -Dmaven.test.failure.ignore=true -fae" )
         }
       }
       post {
@@ -62,25 +62,28 @@ def buildJetty( branch ) {
               extensions: [[$class: 'CloneOption', depth: 1, noTags: true, shallow: true]],
               userRemoteConfigs: [[url: 'https://github.com/jetty/jetty.project.git']]])
     // read-only use of the cache: we skip tests so we don't want to push entries back
-    mvn( "clean install -Pfast -Dinvoker.skip=true -Djacoco.skip=true" +
+    mvn( "-V -e clean install -Pfast -Dinvoker.skip=true -Djacoco.skip=true" +
          " -Dmaven.build.cache.restoreGeneratedSources=false" +
          " -Dmaven.build.cache.remote.url=http://nexus-service.nexus.svc.cluster.local:8081/repository/maven-build-cache" +
          " -Dmaven.build.cache.remote.enabled=true -Dmaven.build.cache.remote.save.enabled=false" +
          " -Dmaven.build.cache.remote.server.id=nexus-cred" )
-    def version = readMavenPom( file: 'pom.xml' ).getVersion()
+    def version = mvn( "-N help:evaluate -Dexpression=project.version -q -DforceStdout", true ).trim()
     echo "Built $branch version $version"
     return version
   }
 }
 
-// Every build shares one local repo in the workspace so Appengine picks up the Jetty snapshots we just built
-def mvn( args ) {
+// Every build shares one local repo in the workspace so Appengine picks up the Jetty snapshots we just built.
+// No -V here: it prints the Maven banner to stdout even with -q, which would pollute returned output.
+def mvn( args, returnStdout = false ) {
+  def out = null
   withEnv(["JAVA_HOME=${ tool "${params.JDK}" }",
            "PATH+MAVEN=${ tool "${params.JDK}" }/bin:${tool "maven3"}/bin",
            "MAVEN_OPTS=-Xms4g -Xmx8g -Djava.awt.headless=true"]) {
     configFileProvider(
             [configFile(fileId: 'oss-settings.xml', variable: 'GLOBAL_MVN_SETTINGS')]) {
-      sh "mvn -s $GLOBAL_MVN_SETTINGS -Dmaven.repo.local=$WORKSPACE/.repository -ntp -V -B -e $args"
+      out = sh( script: "mvn -s $GLOBAL_MVN_SETTINGS -Dmaven.repo.local=$WORKSPACE/.repository -ntp -B $args", returnStdout: returnStdout )
     }
   }
+  return out
 }
