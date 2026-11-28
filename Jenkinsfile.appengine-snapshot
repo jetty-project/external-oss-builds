@@ -1,0 +1,86 @@
+#!groovy
+// Nightly: build jetty-12.0.x and jetty-12.1.x from source, then build Appengine against those snapshots
+pipeline {
+  agent { node { label 'linux' } }
+  triggers {
+    cron '@midnight'
+  }
+  options {
+    buildDiscarder logRotator( numToKeepStr: '20' )
+    timeout( time: 240, unit: 'MINUTES' )
+    disableConcurrentBuilds()
+  }
+  parameters {
+    string( defaultValue: 'jdk21', description: 'JDK to use', name: 'JDK' )
+    string( defaultValue: 'main', description: 'Appengine branch', name: 'APPENGINE_BRANCH' )
+  }
+  stages {
+    stage("Build Jetty 12.0.x") {
+      steps {
+        script { env.JETTY12_VERSION = buildJetty( "jetty-12.0.x" ) }
+      }
+    }
+    stage("Build Jetty 12.1.x") {
+      steps {
+        script { env.JETTY121_VERSION = buildJetty( "jetty-12.1.x" ) }
+      }
+    }
+    stage("Build Appengine") {
+      steps {
+        dir( "appengine" ) {
+          checkout([$class: 'GitSCM',
+                    branches: [[name: "*/$APPENGINE_BRANCH"]],
+                    extensions: [[$class: 'CloneOption', depth: 1, noTags: true, shallow: true]],
+                    userRemoteConfigs: [[url: 'https://github.com/GoogleCloudPlatform/appengine-java-standard.git']]])
+          mvn( "versions:set-property -Dproperty=jetty12.version -DnewVersion=${env.JETTY12_VERSION}" )
+          mvn( "versions:set-property -Dproperty=jetty121.version -DnewVersion=${env.JETTY121_VERSION}" )
+          sh "git diff"
+          mvn( "clean install -Dmaven.test.failure.ignore=true -fae" )
+        }
+      }
+      post {
+        always {
+          junit testResults: 'appengine/**/target/surefire-reports/*.xml', allowEmptyResults: true
+        }
+      }
+    }
+  }
+  post {
+    always {
+      script {
+        currentBuild.description = "Appengine ${APPENGINE_BRANCH}, Jetty ${env.JETTY12_VERSION}, ${env.JETTY121_VERSION}, ${JDK}"
+      }
+    }
+  }
+}
+
+// Builds a Jetty branch without tests, reusing the Jetty CI remote build cache, and returns its version
+def buildJetty( branch ) {
+  dir( branch ) {
+    checkout([$class: 'GitSCM',
+              branches: [[name: "*/$branch"]],
+              extensions: [[$class: 'CloneOption', depth: 1, noTags: true, shallow: true]],
+              userRemoteConfigs: [[url: 'https://github.com/jetty/jetty.project.git']]])
+    // read-only use of the cache: we skip tests so we don't want to push entries back
+    mvn( "clean install -Pfast -Dinvoker.skip=true -Djacoco.skip=true" +
+         " -Dmaven.build.cache.restoreGeneratedSources=false" +
+         " -Dmaven.build.cache.remote.url=http://nexus-service.nexus.svc.cluster.local:8081/repository/maven-build-cache" +
+         " -Dmaven.build.cache.remote.enabled=true -Dmaven.build.cache.remote.save.enabled=false" +
+         " -Dmaven.build.cache.remote.server.id=nexus-cred" )
+    def version = readMavenPom( file: 'pom.xml' ).getVersion()
+    echo "Built $branch version $version"
+    return version
+  }
+}
+
+// Every build shares one local repo in the workspace so Appengine picks up the Jetty snapshots we just built
+def mvn( args ) {
+  withEnv(["JAVA_HOME=${ tool "$JDK" }",
+           "PATH+MAVEN=${ tool "$JDK" }/bin:${tool "maven3"}/bin",
+           "MAVEN_OPTS=-Xms4g -Xmx8g -Djava.awt.headless=true"]) {
+    configFileProvider(
+            [configFile(fileId: 'oss-settings.xml', variable: 'GLOBAL_MVN_SETTINGS')]) {
+      sh "mvn -s $GLOBAL_MVN_SETTINGS -Dmaven.repo.local=$WORKSPACE/.repository -ntp -V -B -e $args"
+    }
+  }
+}
