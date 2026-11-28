@@ -15,14 +15,18 @@ pipeline {
     string( defaultValue: 'main', description: 'Appengine branch', name: 'APPENGINE_BRANCH' )
   }
   stages {
-    stage("Build Jetty 12.0.x") {
-      steps {
-        script { env.JETTY12_VERSION = buildJetty( "jetty-12.0.x" ) }
-      }
-    }
-    stage("Build Jetty 12.1.x") {
-      steps {
-        script { env.JETTY121_VERSION = buildJetty( "jetty-12.1.x" ) }
+    stage("Build Jetty") {
+      parallel {
+        stage("Jetty 12.0.x") {
+          steps {
+            script { env.JETTY12_VERSION = buildJetty( "jetty-12.0.x" ) }
+          }
+        }
+        stage("Jetty 12.1.x") {
+          steps {
+            script { env.JETTY121_VERSION = buildJetty( "jetty-12.1.x" ) }
+          }
+        }
       }
     }
     stage("Build Appengine") {
@@ -74,6 +78,7 @@ def buildJetty( branch ) {
 }
 
 // Every build shares one local repo in the workspace so Appengine picks up the Jetty snapshots we just built.
+// The Jetty builds run in parallel on that repo, so use file locks to keep the two Maven processes from clashing.
 // No -V here: it prints the Maven banner to stdout even with -q, which would pollute returned output.
 def mvn( args, returnStdout = false ) {
   def out = null
@@ -82,7 +87,8 @@ def mvn( args, returnStdout = false ) {
            "MAVEN_OPTS=-Xms4g -Xmx8g -Djava.awt.headless=true"]) {
     configFileProvider(
             [configFile(fileId: 'oss-settings.xml', variable: 'GLOBAL_MVN_SETTINGS')]) {
-      out = sh( script: "mvn -s $GLOBAL_MVN_SETTINGS -Dmaven.repo.local=$WORKSPACE/.repository -ntp -B $args", returnStdout: returnStdout )
+      out = sh( script: "mvn -s $GLOBAL_MVN_SETTINGS -Dmaven.repo.local=$WORKSPACE/.repository" +
+                " -Daether.syncContext.named.factory=file-lock -Daether.syncContext.named.nameMapper=file-gav -ntp -B $args", returnStdout: returnStdout )
     }
   }
   return out
