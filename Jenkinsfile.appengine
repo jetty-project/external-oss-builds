@@ -5,9 +5,9 @@ pipeline {
     buildDiscarder logRotator( numToKeepStr: '20' )
   }
   parameters {
-    string( defaultValue: '12.1.5', description: 'Jetty 12.1.x version to use to build Appengine project',
+    string( defaultValue: '12.1.15', description: 'Jetty 12.1.x version to use to build Appengine project',
             name: 'JETTY121_VERSION' )
-    string( defaultValue: '12.0.31', description: 'Jetty 12.0.x version to use to build Appengine project',
+    string( defaultValue: '12.0.41', description: 'Jetty 12.0.x version to use to build Appengine project',
             name: 'JETTY12_VERSION' )
     string( defaultValue: '9.4.58.v20250814', description: 'Jetty 9.x version to use to build Appengine project',
             name: 'JETTY_VERSION' )
