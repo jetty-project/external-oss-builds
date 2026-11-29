@@ -35,7 +35,11 @@ pipeline {
             sh "mvn -s $GLOBAL_MVN_SETTINGS -V -B versions:set-property -Dproperty=jetty12.version -DnewVersion=${JETTY12_VERSION}"
             sh "mvn -s $GLOBAL_MVN_SETTINGS -V -B versions:set-property -Dproperty=jetty.version -DnewVersion=${JETTY_VERSION}"
             sh "git diff"
-            sh "mvn -s $GLOBAL_MVN_SETTINGS -V -B -U clean install -Dmaven.test.failure.ignore=true -fae"
+            // jdk21 doesn't see the pod's 18Gi limit and sizes its heap from the node RAM, so OutOfMemoryTest
+            // really allocates a 16GB array and the pod gets OOMKilled. Tell forked JVMs how much RAM they have.
+            withEnv(["JAVA_TOOL_OPTIONS=-XX:MaxRAM=18g"]) {
+              sh "mvn -s $GLOBAL_MVN_SETTINGS -V -B -U clean install -Dmaven.test.failure.ignore=true -fae"
+            }
             }
          }  
         }    
